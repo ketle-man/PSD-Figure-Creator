@@ -5037,17 +5037,29 @@ class PSDModal {
     }
 
     // parentTabOrder のルート一覧（なければ cgOrder から派生）
+    // 保存済みの並びは layerParent と食い違うことがある（レイヤータブのインデント、グループ操作、
+    // 正解の復元などは parentTabOrder を更新しない）ため、毎回 layerParent と突き合わせる
     _ptGetRoots() {
         const pto = this.state.parentTabOrder;
-        if (pto.roots) return [...pto.roots];
-        return this._ptDeriveRoots();
+        const derived = this._ptDeriveRoots();
+        if (!pto.roots) return derived;
+        const lp = this.state.layerParent;
+        const cgIds = new Set(this.state.customGroups.map(cg => cg.id));
+        const exists = new Set([...this._ptAllOrderedIds(), ...cgIds]);
+        const isRoot = id => !lp[id] || cgIds.has(lp[id]);
+        const kept = pto.roots.filter(id => exists.has(id) && isRoot(id));
+        return [...kept, ...derived.filter(id => !kept.includes(id))];
     }
 
-    // parentTabOrder の子一覧（なければ cgOrder 順から派生）
+    // parentTabOrder の子一覧（なければ cgOrder 順から派生）。ルートと同じく layerParent と突き合わせる
     _ptGetChildren(parentId) {
         const pto = this.state.parentTabOrder;
-        if (pto.children[parentId]) return [...pto.children[parentId]];
-        return this._ptDeriveChildren(parentId);
+        const derived = this._ptDeriveChildren(parentId);
+        if (!pto.children[parentId]) return derived;
+        const lp = this.state.layerParent;
+        const exists = new Set(this._ptAllOrderedIds());
+        const kept = pto.children[parentId].filter(id => exists.has(id) && lp[id] === parentId);
+        return [...kept, ...derived.filter(id => !kept.includes(id))];
     }
 
     _ptDeriveRoots() {
