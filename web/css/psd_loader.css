@@ -498,3 +498,50 @@
 .psd-drop-zone .dz-filename.error {
   color: #f38ba8;
 }
+
+/* ---------- タブ別の名前の色（Layers: 水色 / Parent: ピンク） ---------- */
+.psd-list-layers .psd-layer-item .layer-name,
+.psd-list-layers .psd-custom-group .cg-name {
+  color: #89dceb;
+}
+
+.psd-list-parent .psd-layer-item .layer-name {
+  color: #f5a3c7;
+}
+
+/* 非表示レイヤーは従来どおり暗くする */
+.psd-list-layers .psd-layer-item.hidden-layer .layer-name,
+.psd-list-parent .psd-layer-item.hidden-layer .layer-name {
+  color: #45475a;
+}
+
+.psd-list-layers .psd-custom-group.hidden-layer .cg-name {
+  color: #6c7086;
+}
+
+/* ---------- ペアレントタブのドロップ位置（挿入位置と階層） ---------- */
+.psd-parent-drop-indicator {
+  display: none;
+  position: absolute;
+  right: 4px;
+  height: 2px;
+  background: #f5a3c7;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.psd-parent-drop-indicator::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #f5a3c7;
+}
+
+.psd-parent-drop-indicator.invalid,
+.psd-parent-drop-indicator.invalid::before {
+  background: #6c7086;
+}

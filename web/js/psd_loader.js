@@ -2393,7 +2393,7 @@ class PSDModal {
         const layerTabContent = document.createElement("div");
         layerTabContent.style.cssText = "display:flex;flex-direction:column;flex:1;overflow:hidden;";
         this._layerListEl = document.createElement("div");
-        this._layerListEl.className = "psd-layer-list";
+        this._layerListEl.className = "psd-layer-list psd-list-layers";
         const layerGroupBar = document.createElement("div");
         layerGroupBar.className = "psd-group-bar";
         layerGroupBar.append(
@@ -2410,7 +2410,7 @@ class PSDModal {
         const parentTabContent = document.createElement("div");
         parentTabContent.style.cssText = "display:none;flex-direction:column;flex:1;overflow:hidden;";
         this._parentListEl = document.createElement("div");
-        this._parentListEl.className = "psd-layer-list";
+        this._parentListEl.className = "psd-layer-list psd-list-parent";
         const parentGroupBar = document.createElement("div");
         parentGroupBar.className = "psd-group-bar";
         parentGroupBar.append(
@@ -2492,15 +2492,16 @@ class PSDModal {
 
         // タブ切り替え
         const updateTabStyle = () => {
+            // レイヤータブは水色、ペアレントタブはピンク（各リストの名前の色と揃える）
             [
-                { btn: tabLayerBtn,  key: 'layer'  },
-                { btn: tabParentBtn, key: 'parent' },
-                { btn: tabSwitchBtn, key: 'switch' },
-                { btn: tabPSWBtn,    key: 'psw'    },
-            ].forEach(({ btn, key }) => {
+                { btn: tabLayerBtn,  key: 'layer',  color: '#89dceb' },
+                { btn: tabParentBtn, key: 'parent', color: '#f5a3c7' },
+                { btn: tabSwitchBtn, key: 'switch', color: '#f38ba8' },
+                { btn: tabPSWBtn,    key: 'psw',    color: '#f38ba8' },
+            ].forEach(({ btn, key, color }) => {
                 const active = this._activeTab === key;
                 btn.style.background = active ? "#313244" : "";
-                btn.style.outline    = active ? "2px solid #f38ba8" : "none";
+                btn.style.outline    = active ? `2px solid ${color}` : "none";
             });
             layerTabContent.style.display  = this._activeTab === 'layer'  ? "flex" : "none";
             parentTabContent.style.display = this._activeTab === 'parent' ? "flex" : "none";
@@ -4004,6 +4005,11 @@ class PSDModal {
     // ペアレントタブ: layerParent 親子関係をツリー表示。折りたたみ対応
     _renderParentTab() {
         this._parentListEl.innerHTML = "";
+        // ドラッグ中の挿入位置と階層を示す線
+        this._parentListEl.style.position = "relative";
+        const indicator = document.createElement("div");
+        indicator.className = "psd-parent-drop-indicator";
+        this._parentListEl.appendChild(indicator);
 
         const rendered = new Set();
         const renderRow = (layerId, depth) => {
@@ -4025,6 +4031,8 @@ class PSDModal {
             row.className = "psd-layer-item" + (sel ? " selected" : "") + (!vis ? " hidden-layer" : "");
             row.dataset.id = layerId;
             row.style.paddingLeft = `${12 + depth * 16}px`;
+
+            if (!isCg) this._attachParentDrag(row, layerId, depth, indicator);
 
             row.addEventListener("click", () => {
                 if (isCg) {
@@ -4081,6 +4089,90 @@ class PSDModal {
         };
 
         for (const id of this._ptGetRoots()) renderRow(id, 0);
+    }
+
+    // ペアレントタブのドラッグ: 行の上半分/下半分で前/後ろ、ポインタの横位置（16px = 1段）で階層を決める。
+    // 後ろに置くときは 0〜(対象の深さ+1) 段で、+1 段なら対象の子の先頭になる。前に置くときは対象と同じ親。
+    _attachParentDrag(row, layerId, depth, indicator) {
+        const list = this._parentListEl;
+        const INDENT = 16, BASE = 12;
+        row.draggable = true;
+        const target = e => {
+            const r = row.getBoundingClientRect();
+            const lr = list.getBoundingClientRect();
+            const place = e.clientY < r.top + r.height / 2 ? "before" : "after";
+            const want = Math.round((e.clientX - lr.left - BASE - INDENT) / INDENT);
+            const d = place === "before" ? depth : Math.max(0, Math.min(depth + 1, want));
+            return { place, depth: d, top: (place === "before" ? r.top : r.bottom) - lr.top + list.scrollTop };
+        };
+        row.addEventListener("dragstart", e => {
+            this._ptDragSrcId = layerId;
+            e.dataTransfer.effectAllowed = "move";
+        });
+        row.addEventListener("dragend", () => { this._ptDragSrcId = null; indicator.style.display = "none"; });
+        row.addEventListener("dragover", e => {
+            const src = this._ptDragSrcId;
+            if (!src) return;
+            e.preventDefault();
+            const tg = target(e);
+            const ok = src !== layerId && this._parentDropTarget(src, layerId, depth, tg.place, tg.depth) !== null;
+            indicator.style.display = "block";
+            indicator.style.top = `${tg.top - 1}px`;
+            indicator.style.left = `${BASE + tg.depth * INDENT}px`;
+            indicator.classList.toggle("invalid", !ok);
+        });
+        row.addEventListener("drop", e => {
+            e.preventDefault();
+            indicator.style.display = "none";
+            const src = this._ptDragSrcId;
+            this._ptDragSrcId = null;
+            if (!src || src === layerId) return;
+            const tg = target(e);
+            const dest = this._parentDropTarget(src, layerId, depth, tg.place, tg.depth);
+            if (dest) this._moveInParentTree(src, dest.parentId, dest.index);
+        });
+    }
+
+    // ドロップ先を { parentId, index } に解決する。自分自身や子孫の下に入る場合は null
+    _parentDropTarget(srcId, targetId, targetDepth, place, depth) {
+        const lp = this.state.layerParent;
+        const cgIds = new Set(this.state.customGroups.map(cg => cg.id));
+        const parentOf = id => (lp[id] && !cgIds.has(lp[id])) ? lp[id] : null;
+        let parentId, anchor = null, index = 0;
+        if (place === "after" && depth === targetDepth + 1) {
+            parentId = targetId;                        // 対象の子の先頭
+        } else {
+            // 対象の祖先のうち深さ depth のものの直後（前に置くときは対象自身の直前）
+            anchor = targetId;
+            for (let k = targetDepth; k > depth; k--) anchor = parentOf(anchor);
+            if (!anchor || anchor === srcId) return null;
+            parentId = parentOf(anchor);
+        }
+        for (let p = parentId; p; p = parentOf(p)) if (p === srcId) return null;
+        if (anchor) {
+            const siblings = (parentId === null ? this._ptGetRoots() : this._ptGetChildren(parentId)).filter(id => id !== srcId);
+            index = siblings.indexOf(anchor) + (place === "after" ? 1 : 0);
+        }
+        return { parentId, index };
+    }
+
+    // layerParent と parentTabOrder を同時に更新して、srcId を parentId の子の index 番目へ移す
+    _moveInParentTree(srcId, parentId, index) {
+        const lp = this.state.layerParent;
+        const pto = this.state.parentTabOrder;
+        // カスタムグループ所属（layerParent の値がグループ ID）はペアレントタブではルート扱い。
+        // ルートへ移すときはグループ所属を消さない
+        const inCg = this.state.customGroups.some(cg => cg.id === lp[srcId]);
+        const oldParent = inCg ? null : (lp[srcId] || null);
+        const oldSiblings = (oldParent === null ? this._ptGetRoots() : this._ptGetChildren(oldParent)).filter(id => id !== srcId);
+        if (oldParent === null) pto.roots = oldSiblings; else pto.children[oldParent] = oldSiblings;
+        if (parentId !== null) lp[srcId] = parentId;
+        else if (!inCg) delete lp[srcId];
+        const siblings = (parentId === null ? this._ptGetRoots() : this._ptGetChildren(parentId)).filter(id => id !== srcId);
+        siblings.splice(Math.max(0, Math.min(index, siblings.length)), 0, srcId);
+        if (parentId === null) pto.roots = siblings; else pto.children[parentId] = siblings;
+        if (parentId) this.collapsedIds.delete(parentId);
+        this._renderTree();
     }
 
     _mkLayerEl(node, depth, groupId) {
