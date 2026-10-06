@@ -1,5 +1,7 @@
 import io
 import json
+import os
+import tempfile
 from pathlib import Path
 
 from aiohttp import web
@@ -40,20 +42,29 @@ async def upload_psd(request: web.Request):
         if not save_path.resolve().is_relative_to(psd_dir.resolve()):
             return web.json_response({"error": "invalid filename"}, status=400)
 
-        with open(save_path, "wb") as f:
-            while True:
-                chunk = await field.read_chunk()
-                if not chunk:
-                    break
-                f.write(chunk)
-
-        psd = PSDImage.open(str(save_path))
-        tree = _build_layer_tree(psd)
+        # 一時ファイルに全部受け取ってから置き換える。input/psd/ にあるファイル自体を
+        # 選んだ場合、直接書き込むと送信中の元ファイルを空にして壊してしまうため。
+        fd, tmp = tempfile.mkstemp(dir=psd_dir, suffix=".uploading")
+        try:
+            with os.fdopen(fd, "wb") as f:
+                while True:
+                    chunk = await field.read_chunk()
+                    if not chunk:
+                        break
+                    f.write(chunk)
+            psd = PSDImage.open(tmp)  # 開けないファイルなら既存の PSD は残す
+            tree = _build_layer_tree(psd)
+            width, height = psd.width, psd.height
+            del psd
+            os.replace(tmp, save_path)
+        finally:
+            if os.path.exists(tmp):
+                os.remove(tmp)
 
         return web.json_response({
             "filename": filename,
-            "width": psd.width,
-            "height": psd.height,
+            "width": width,
+            "height": height,
             "layers": tree,
         })
 
