@@ -1,3 +1,5 @@
+import asyncio
+import filecmp
 import io
 import json
 import os
@@ -20,6 +22,18 @@ def _build_layer_tree(psd) -> list:
     from .psd_utils import get_layer_tree
     tree, _ = get_layer_tree(psd)
     return tree
+
+
+async def _replace_with_retry(src: str, dst: Path, attempts: int = 5):
+    """os.replace, retried briefly while another process (e.g. a preview read) holds dst open on Windows."""
+    for i in range(attempts):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if i == attempts - 1:
+                raise PermissionError(f"{dst.name} は他のプログラムが使用中のため上書きできません") from None
+            await asyncio.sleep(0.2)
 
 
 @PromptServer.instance.routes.post("/psd_loader/upload")
@@ -56,7 +70,10 @@ async def upload_psd(request: web.Request):
             tree = _build_layer_tree(psd)
             width, height = psd.width, psd.height
             del psd
-            os.replace(tmp, save_path)
+            # input/psd/ のファイル自体を選んだ場合は内容が同じなので置き換えない。
+            # ブラウザは送信中その元ファイルを開いたままにするため、Windows では置き換えが拒否される。
+            if not (save_path.exists() and filecmp.cmp(tmp, save_path, shallow=False)):
+                await _replace_with_retry(tmp, save_path)
         finally:
             if os.path.exists(tmp):
                 os.remove(tmp)
