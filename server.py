@@ -219,10 +219,23 @@ async def get_preview(request: web.Request):
 # Library API  (user_data/models, user_data/poses)
 # ================================================
 
+_LIBRARY_SUFFIX = {"models": ".psd-model.json", "poses": ".pose.json"}
+
+
 def _get_library_dir(subdir: str) -> Path:
     d = Path(__file__).parent / "user_data" / subdir
     d.mkdir(parents=True, exist_ok=True)
     return d
+
+
+def _library_path(subdir: str, name: str) -> Path | None:
+    """ライブラリ直下のファイルのパス。フォルダの外を指す名前や種類違いの名前なら None。"""
+    # Windows では "D:x" が別ドライブ、"a:b" が代替データストリームを指すため ":" も拒否する
+    if any(c in name for c in ("\\", "/", ":", "\0", "..")) or not name.endswith(_LIBRARY_SUFFIX[subdir]):
+        return None
+    base = _get_library_dir(subdir).resolve()
+    path = (base / name).resolve()
+    return path if path.parent == base else None
 
 
 @PromptServer.instance.routes.get("/psd_loader/library/models")
@@ -246,9 +259,9 @@ async def library_list_models(request: web.Request):
 @PromptServer.instance.routes.get("/psd_loader/library/models/{name}")
 async def library_get_model(request: web.Request):
     name = request.match_info["name"]
-    if any(c in name for c in ("\\", "/", "..")):
+    f = _library_path("models", name)
+    if f is None:
         return web.json_response({"error": "invalid name"}, status=400)
-    f = _get_library_dir("models") / name
     if not f.exists():
         return web.json_response({"error": "not found"}, status=404)
     return web.json_response(json.loads(f.read_text("utf-8")))
@@ -261,11 +274,11 @@ async def library_save_model(request: web.Request):
         fname = body.get("filename", "").strip()
         if not fname:
             return web.json_response({"error": "filename required"}, status=400)
-        if any(c in fname for c in ("\\", "/", "..")):
-            return web.json_response({"error": "invalid filename"}, status=400)
         if not fname.endswith(".psd-model.json"):
             fname += ".psd-model.json"
-        f = _get_library_dir("models") / fname
+        f = _library_path("models", fname)
+        if f is None:
+            return web.json_response({"error": "invalid filename"}, status=400)
         f.write_text(json.dumps(body.get("content", {}), ensure_ascii=False, indent=2), "utf-8")
         return web.json_response({"ok": True, "filename": fname})
     except Exception as e:
@@ -275,9 +288,9 @@ async def library_save_model(request: web.Request):
 @PromptServer.instance.routes.delete("/psd_loader/library/models/{name}")
 async def library_delete_model(request: web.Request):
     name = request.match_info["name"]
-    if any(c in name for c in ("\\", "/", "..")):
+    f = _library_path("models", name)
+    if f is None:
         return web.json_response({"error": "invalid name"}, status=400)
-    f = _get_library_dir("models") / name
     if f.exists():
         f.unlink()
     return web.json_response({"ok": True})
@@ -303,9 +316,9 @@ async def library_list_poses(request: web.Request):
 @PromptServer.instance.routes.get("/psd_loader/library/poses/{name}")
 async def library_get_pose(request: web.Request):
     name = request.match_info["name"]
-    if any(c in name for c in ("\\", "/", "..")):
+    f = _library_path("poses", name)
+    if f is None:
         return web.json_response({"error": "invalid name"}, status=400)
-    f = _get_library_dir("poses") / name
     if not f.exists():
         return web.json_response({"error": "not found"}, status=404)
     return web.json_response(json.loads(f.read_text("utf-8")))
@@ -318,11 +331,11 @@ async def library_save_pose(request: web.Request):
         fname = body.get("filename", "").strip()
         if not fname:
             return web.json_response({"error": "filename required"}, status=400)
-        if any(c in fname for c in ("\\", "/", "..")):
-            return web.json_response({"error": "invalid filename"}, status=400)
         if not fname.endswith(".pose.json"):
             fname += ".pose.json"
-        f = _get_library_dir("poses") / fname
+        f = _library_path("poses", fname)
+        if f is None:
+            return web.json_response({"error": "invalid filename"}, status=400)
         f.write_text(json.dumps(body.get("content", {}), ensure_ascii=False, indent=2), "utf-8")
         return web.json_response({"ok": True, "filename": fname})
     except Exception as e:
@@ -332,9 +345,9 @@ async def library_save_pose(request: web.Request):
 @PromptServer.instance.routes.delete("/psd_loader/library/poses/{name}")
 async def library_delete_pose(request: web.Request):
     name = request.match_info["name"]
-    if any(c in name for c in ("\\", "/", "..")):
+    f = _library_path("poses", name)
+    if f is None:
         return web.json_response({"error": "invalid name"}, status=400)
-    f = _get_library_dir("poses") / name
     if f.exists():
         f.unlink()
     return web.json_response({"ok": True})
