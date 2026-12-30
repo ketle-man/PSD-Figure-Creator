@@ -46,6 +46,8 @@ function hideWidget(node, name) {
         w.element.style.height = "0";
         w.element.style.overflow = "hidden";
     }
+    // Nodes 2.0（Vue）は draw / computeSize を見ないので、hidden にしないと空行が残る
+    w.hidden = true;
     w.draw = () => {};
     w.computeSize = () => [0, -4];
 }
@@ -2969,7 +2971,7 @@ class PSDModal {
             {
                 title: "Camera (Node Preview)",
                 rows: [
-                    ["Zoom", "Mouse wheel"],
+                    ["Zoom", "Mouse wheel (with Nodes 2.0, click the preview first)"],
                     ["Pan", "Left-drag"],
                     ["Roll", "Alt + right-drag"],
                     ["Reset", "Click RC button on the node"],
@@ -5944,6 +5946,13 @@ function setupPreviewInteraction(canvas, node) {
         canvas.style.cursor = "grab";
     });
 
+    // Nodes 2.0 は、data-capture-wheel の要素にフォーカスがあるときだけホイールを渡す。
+    // それ以外はワークフローのズームになる（本体の Load3D と同じ仕組み）
+    canvas.dataset.captureWheel = "true";
+    canvas.tabIndex = -1;
+    canvas.style.outline = "none";
+    canvas.addEventListener("pointerdown", () => canvas.focus({ preventScroll: true }), true);
+
     // ズーム（カーソル位置中心）
     canvas.addEventListener("wheel", e => {
         e.preventDefault();
@@ -5964,7 +5973,8 @@ function setupPreviewInteraction(canvas, node) {
         drawNodeCanvas(node);
     }, { passive: false });
 
-    canvas.addEventListener("contextmenu", e => e.preventDefault());
+    // 親の Vue ノードへ伝わると、右ドラッグの後にノードのメニューが開く
+    canvas.addEventListener("contextmenu", e => { e.preventDefault(); e.stopPropagation(); });
 }
 
 // ================================================
@@ -6573,6 +6583,7 @@ app.registerExtension({
 
             poseSnapBtn.addEventListener("contextmenu", async e => {
                 e.preventDefault();
+                e.stopPropagation();
                 const poseName = prompt(t("promptPoseNameWithSw"));
                 if (!poseName || !poseName.trim()) return;
                 let config = {};

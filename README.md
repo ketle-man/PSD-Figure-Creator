@@ -20,6 +20,7 @@ and compositing the result as `IMAGE` + `MASK` outputs.
 - **Keyframe animation** — record poses at specific frames, interpolate between keyframes (linear lerp for position, shortest-path for angles), preview playback at configurable FPS, and export as WebM video (Chrome/Edge) or transparent animated GIF. Save/load full animation projects to the library.
 - **Library** — save/load named model files (`.psd-model.json`), pose files, and keyframe animation projects
 - **Background options** — checker pattern / solid color / local image / upstream `IMAGE` node
+- **Nodes 2.0 support** — works in both the classic and Nodes 2.0 (Vue) node displays; in Nodes 2.0, click the preview once before zooming it with the mouse wheel
 - **Capture → Queue Prompt** — bake the current canvas state to an output image
 - **i18n** — UI language auto-detected from `navigator.language` (Japanese / English / Simplified Chinese)
 
